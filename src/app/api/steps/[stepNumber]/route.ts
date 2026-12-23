@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { StepLockedError, updateStepProgress } from '@/lib/db';
+import { StepLockedError, StepReviewRequiredError, updateStepProgress } from '@/lib/db';
 import { stepPatchSchema } from '@/lib/validation';
 
 export const runtime = 'nodejs';
@@ -25,7 +25,7 @@ export async function PATCH(
     const progress = updateStepProgress(stepNumber, parsed.data);
     return NextResponse.json({ progress });
   } catch (err) {
-    if (err instanceof StepLockedError) {
+    if (err instanceof StepLockedError || err instanceof StepReviewRequiredError) {
       return NextResponse.json({ error: err.message }, { status: 409 });
     }
     console.error('PATCH /api/steps/[stepNumber] failed:', err);

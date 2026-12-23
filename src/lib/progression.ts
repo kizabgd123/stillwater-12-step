@@ -1,4 +1,10 @@
-import type { StepArc, StepAccessStatus, StepProgress } from './types';
+import type {
+  StepArc,
+  StepAccessStatus,
+  StepProgress,
+  StepReview,
+  StepWorkflowStatus,
+} from './types';
 
 export const TOTAL_STEPS = 12;
 
@@ -68,6 +74,46 @@ export function getStepAccessStatus(
   return 'preview';
 }
 
+export function getLatestReviewForStep(
+  stepNumber: number,
+  reviews: StepReview[]
+): StepReview | null {
+  let latest: StepReview | null = null;
+  for (const review of reviews) {
+    if (review.stepNumber !== stepNumber) continue;
+    if (!latest || review.submittedAt >= latest.submittedAt) {
+      latest = review;
+    }
+  }
+  return latest;
+}
+
+export function getStepWorkflowStatus(
+  stepNumber: number,
+  progress: StepProgress[],
+  reviews: StepReview[]
+): StepWorkflowStatus {
+  const map = getCompletedMap(progress);
+  const latest = getLatestReviewForStep(stepNumber, reviews);
+
+  if (map.get(stepNumber)) {
+    if (latest?.status === 'self_override') return 'self_override';
+    return 'approved';
+  }
+
+  if (!isStepUnlocked(stepNumber, progress)) {
+    return 'locked';
+  }
+
+  if (latest) {
+    if (latest.status === 'pending_therapist') return 'pending_therapist';
+    if (latest.status === 'ai_review') return 'ai_review';
+    if (latest.status === 'needs_work') return 'needs_work';
+  }
+
+  return 'active';
+}
+
 export function isStepUnlocked(stepNumber: number, progress: StepProgress[]): boolean {
   if (stepNumber === 1) return true;
   const map = getCompletedMap(progress);
@@ -112,4 +158,17 @@ export function getLocalTodayIso(): string {
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const d = String(now.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+export function addDaysIso(isoDate: string, deltaDays: number): string {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+  return dt.toISOString().slice(0, 10);
+}
+
+export function diffDaysIso(fromIso: string, toIso: string): number {
+  const [fy, fm, fd] = fromIso.split('-').map(Number);
+  const [ty, tm, td] = toIso.split('-').map(Number);
+  const diff = Math.floor((Date.UTC(ty, tm - 1, td) - Date.UTC(fy, fm - 1, fd)) / 86_400_000);
+  return diff;
 }

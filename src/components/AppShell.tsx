@@ -13,11 +13,13 @@ import {
   Sun,
   TrendingUp,
   Unlock,
+  Users,
 } from 'lucide-react';
 import { useRecovery } from './RecoveryProvider';
 
 const NAV_ITEMS = [
   { href: '/', label: 'Roadmap', icon: BookOpen },
+  { href: '/circle', label: 'Circle', icon: Users },
   { href: '/companion', label: 'Companion', icon: MessageCircleHeart },
   { href: '/check-in', label: 'Check-in', icon: CalendarHeart },
   { href: '/progress', label: 'Progress', icon: TrendingUp },

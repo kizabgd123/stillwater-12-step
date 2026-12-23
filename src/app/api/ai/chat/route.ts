@@ -5,11 +5,13 @@ import {
   getAppState,
   listAiMessages,
 } from '@/lib/db';
+import { detectCrisisPhrase } from '@/lib/ai-coordinator';
 import {
   buildRecoveryContextPrompt,
   GeminiApiError,
   generateGeminiReply,
 } from '@/lib/gemini';
+import { queueDiscreteRiskAlert } from '@/lib/messaging/dispatcher';
 import { aiChatSchema } from '@/lib/validation';
 
 export const runtime = 'nodejs';
@@ -63,11 +65,21 @@ export async function POST(request: Request) {
       stepContext: parsed.data.stepContext ?? null,
     });
 
+    let queuedAlerts = 0;
+    if (detectCrisisPhrase(parsed.data.message)) {
+      const alias = state.profile.displayName || 'Your Stillwater contact';
+      const queued = queueDiscreteRiskAlert({
+        discreteAlertText: `Stillwater check-in notice for ${alias}: a difficult moment was flagged during a reflection chat. No message content is included — please consider reaching out calmly.`,
+      });
+      queuedAlerts = queued.length;
+    }
+
     return NextResponse.json({
       userMessage,
       assistantMessage,
       contextSummary: summaryLabel,
       modelUsed: aiConfig.chatModel,
+      queuedAlerts,
     });
   } catch (err) {
     if (err instanceof GeminiApiError) {

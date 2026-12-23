@@ -1,7 +1,8 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight, CalendarHeart, Check, Eye, MessageCircleHeart, Sparkles } from 'lucide-react';
+import { ArrowRight, CalendarHeart, Check, Eye, Lock, MessageCircleHeart, Sparkles, Users } from 'lucide-react';
 import { useRecovery } from './RecoveryProvider';
 import {
   ARC_META,
@@ -10,7 +11,7 @@ import {
   getStepAccessStatus,
   TOTAL_STEPS,
 } from '@/lib/progression';
-import type { StepArc } from '@/lib/types';
+import type { ScoreSummary, StepArc } from '@/lib/types';
 
 const ARCS: StepArc[] = ['foundation', 'renewal', 'practice'];
 
@@ -21,6 +22,22 @@ export function RoadmapDashboard() {
   const currentStepNum = getFirstIncompleteStep(progress);
   const currentStep = currentStepNum ? steps.find((s) => s.stepNumber === currentStepNum) : null;
   const framing = profile.framing;
+  const [score, setScore] = useState<ScoreSummary | null>(null);
+  const [verificationEnabled, setVerificationEnabled] = useState(false);
+
+  useEffect(() => {
+    Promise.all([
+      fetch('/api/scores', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)),
+      fetch('/api/messaging/config', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)),
+    ])
+      .then(([sJson, mJson]) => {
+        if (sJson?.score) setScore(sJson.score);
+        if (mJson?.messagingConfig) {
+          setVerificationEnabled(Boolean(mJson.messagingConfig.verificationEnabled));
+        }
+      })
+      .catch(() => undefined);
+  }, []);
 
   const radius = 34;
   const circumference = 2 * Math.PI * radius;
@@ -95,6 +112,14 @@ export function RoadmapDashboard() {
                   >
                     <MessageCircleHeart size={15} aria-hidden="true" />
                     <span>{state.aiConfig.hasApiKey ? 'AI Companion' : 'Set up AI Companion'}</span>
+                  </Link>
+                  <Link
+                    href="/circle"
+                    className="row-gap"
+                    style={{ gap: 6, color: 'var(--accent)', fontSize: '0.9rem', fontWeight: 700 }}
+                  >
+                    <Users size={15} aria-hidden="true" />
+                    <span>{score ? `Circle · ${score.totalScore}/100` : 'Support Circle'}</span>
                   </Link>
                 </div>
               </div>
@@ -223,8 +248,16 @@ export function RoadmapDashboard() {
                       )}
                       {status === 'preview' && (
                         <>
-                          <Eye size={14} aria-hidden="true" />
-                          <span>Preview · After Step {step.stepNumber - 1}</span>
+                          {verificationEnabled ? (
+                            <Lock size={14} aria-hidden="true" />
+                          ) : (
+                            <Eye size={14} aria-hidden="true" />
+                          )}
+                          <span>
+                            {verificationEnabled
+                              ? `Locked · After Step ${step.stepNumber - 1}`
+                              : `Preview · After Step ${step.stepNumber - 1}`}
+                          </span>
                         </>
                       )}
                     </span>

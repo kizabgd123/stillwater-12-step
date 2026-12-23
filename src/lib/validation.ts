@@ -130,11 +130,18 @@ export const stepPatchSchema = z.object({
   completed: z.boolean().optional(),
   actionCompleted: z.boolean().optional(),
   reflectionEnvelope: stepEnvelopeSchema.nullable().optional(),
+  selfOverride: z.boolean().optional(),
+});
+
+export const checkinSignalSchema = z.object({
+  mood: z.number().int().min(1).max(5),
+  urgeLevel: z.number().int().min(0).max(5),
 });
 
 export const checkinCreateSchema = z.object({
   checkinDate: isoDateSchema,
   envelope: checkinEnvelopeSchema,
+  signal: checkinSignalSchema.optional(),
 });
 
 export const vaultRotateSchema = z.object({
@@ -186,4 +193,101 @@ export const backupSchema = z.object({
       createdAt: z.string(),
     })
   ),
+});
+
+/* Phase 1 schemas */
+
+export const sharePolicySchema = z.object({
+  statusOnly: z.boolean().default(true),
+  weeklySummary: z.boolean().default(false),
+  stepReviews: z.boolean().default(false),
+  riskAlerts: z.boolean().default(false),
+});
+
+export const groupKindSchema = z.enum(['twelve_step', 'therapy', 'online', 'fellowship']);
+export const contactRoleSchema = z.enum(['therapist', 'sponsor', 'peer', 'sos']);
+export const messagingChannelSchema = z.enum(['telegram', 'email']);
+export const outreachKindSchema = z.enum(['call', 'message', 'session', 'service']);
+
+export const groupCreateSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  kind: groupKindSchema.default('twelve_step'),
+  scheduleNote: z.string().trim().max(300).default(''),
+  telegramChatId: z.string().trim().max(64).nullable().optional(),
+});
+
+export const groupPatchSchema = groupCreateSchema.partial();
+
+export const contactCreateSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  role: contactRoleSchema,
+  channel: messagingChannelSchema,
+  email: z.string().trim().email().max(160).nullable().optional(),
+  telegramChatId: z.string().trim().max(64).nullable().optional(),
+  sharePolicy: sharePolicySchema.optional(),
+  active: z.boolean().optional(),
+});
+
+export const contactPatchSchema = contactCreateSchema.partial();
+
+export const meetingCreateSchema = z.object({
+  groupId: z.string().trim().max(128).nullable().optional(),
+  meetingDate: isoDateSchema,
+  meetingType: z.string().trim().min(1).max(80).default('12-Step meeting'),
+  note: z.string().trim().max(1000).default(''),
+});
+
+export const outreachCreateSchema = z.object({
+  contactId: z.string().trim().max(128).nullable().optional(),
+  logDate: isoDateSchema,
+  kind: outreachKindSchema,
+  note: z.string().trim().max(1000).default(''),
+});
+
+export const aiAnalyzeSchema = z.object({
+  analysisType: z.enum(['pulse', 'weekly', 'step_readiness', 'risk']),
+  stepNumber: z.number().int().min(1).max(12).optional(),
+  reflection: stepReflectionDataSchema.optional(),
+  sendToContacts: z.boolean().optional(),
+  context: aiContextSnapshotSchema.optional(),
+});
+
+export const stepSubmitSchema = z.object({
+  reflection: stepReflectionDataSchema.optional(),
+  reviewerContactId: z.string().trim().max(128).nullable().optional(),
+  bypassScoreCheck: z.boolean().optional(),
+  selfOverride: z.boolean().optional(),
+});
+
+export const reviewDecisionSchema = z.object({
+  decision: z.enum(['approved', 'needs_work']),
+  note: z.string().trim().max(2000).default(''),
+});
+
+export const messagingConfigPatchSchema = z.object({
+  telegramBotToken: z.string().trim().max(256).nullable().optional(),
+  telegramEnabled: z.boolean().optional(),
+  smtpHost: z.string().trim().max(200).optional(),
+  smtpPort: z.number().int().min(1).max(65535).optional(),
+  smtpSecure: z.boolean().optional(),
+  smtpUser: z.string().trim().max(200).optional(),
+  smtpPass: z.string().trim().max(256).nullable().optional(),
+  smtpFrom: z.string().trim().max(200).optional(),
+  emailEnabled: z.boolean().optional(),
+  verificationEnabled: z.boolean().optional(),
+  minScoreForSubmit: z.number().int().min(0).max(100).optional(),
+  graceMinutes: z.number().int().min(0).max(1440).optional(),
+  riskAlertsEnabled: z.boolean().optional(),
+  riskUrgeThreshold: z.number().int().min(1).max(5).optional(),
+  riskUrgeConsecutiveDays: z.number().int().min(1).max(7).optional(),
+  silenceAlertDays: z.number().int().min(1).max(14).optional(),
+  weeklyDigestDay: z.number().int().min(0).max(6).optional(),
+  weeklyDigestEnabled: z.boolean().optional(),
+});
+
+export const messagingTestSchema = z.object({
+  channel: messagingChannelSchema,
+  contactId: z.string().trim().max(128).optional(),
+  telegramChatId: z.string().trim().max(64).optional(),
+  email: z.string().trim().email().max(160).optional(),
 });

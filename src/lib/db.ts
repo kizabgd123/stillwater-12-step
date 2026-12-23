@@ -3,7 +3,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { SEED_STEPS } from './seed-steps';
-import { isStepUnlocked } from './progression';
+import { getLocalTodayIso, isStepUnlocked } from './progression';
+import { DEFAULT_POINTS } from './scoring';
 import {
   DEFAULT_CHAT_MODEL,
   DEFAULT_TTS_MODEL,
@@ -43,11 +44,28 @@ interface DbHolder {
 
 const globalForDb = globalThis as unknown as { __stillwaterDb?: DbHolder };
 
+export const LOCAL_OWNER_ID = 'local-owner';
+
+function ensureColumn(db: DatabaseSync, table: string, column: string, definition: string): void {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name?: string }>;
+  if (!cols.some((c) => c.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+}
+
 function initSchema(db: DatabaseSync): void {
   db.exec(`
     PRAGMA journal_mode = WAL;
     PRAGMA foreign_keys = ON;
     PRAGMA busy_timeout = 5000;
+
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      display_name TEXT NOT NULL DEFAULT '',
+      role TEXT NOT NULL DEFAULT 'member',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
 
     CREATE TABLE IF NOT EXISTS steps (
       step_number INTEGER PRIMARY KEY CHECK (step_number >= 1 AND step_number <= 12),
@@ -126,7 +144,182 @@ function initSchema(db: DatabaseSync): void {
 
     CREATE INDEX IF NOT EXISTS idx_ai_messages_created
       ON ai_messages(created_at ASC);
+
+    CREATE TABLE IF NOT EXISTS groups (
+      id TEXT PRIMARY KEY,
+      owner_user_id TEXT NOT NULL DEFAULT 'local-owner' REFERENCES users(id),
+      name TEXT NOT NULL,
+      kind TEXT NOT NULL DEFAULT 'twelve_step',
+      schedule_note TEXT NOT NULL DEFAULT '',
+      telegram_chat_id TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS group_memberships (
+      id TEXT PRIMARY KEY,
+      group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      role TEXT NOT NULL DEFAULT 'member',
+      joined_at TEXT NOT NULL,
+      UNIQUE(group_id, user_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS support_contacts (
+      id TEXT PRIMARY KEY,
+      owner_user_id TEXT NOT NULL DEFAULT 'local-owner' REFERENCES users(id),
+      name TEXT NOT NULL,
+      role TEXT NOT NULL CHECK (role IN ('therapist', 'sponsor', 'peer', 'sos')),
+      channel TEXT NOT NULL CHECK (channel IN ('telegram', 'email')),
+      email TEXT,
+      telegram_chat_id TEXT,
+      telegram_username TEXT,
+      link_code TEXT UNIQUE,
+      link_code_expires_at TEXT,
+      linked_at TEXT,
+      share_policy_json TEXT NOT NULL DEFAULT '{}',
+      active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS meetings (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL DEFAULT 'local-owner' REFERENCES users(id),
+      group_id TEXT REFERENCES groups(id) ON DELETE SET NULL,
+      meeting_date TEXT NOT NULL,
+      meeting_type TEXT NOT NULL DEFAULT '12-Step meeting',
+      note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_meetings_date
+      ON meetings(meeting_date DESC, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS outreach_logs (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL DEFAULT 'local-owner' REFERENCES users(id),
+      contact_id TEXT REFERENCES support_contacts(id) ON DELETE SET NULL,
+      log_date TEXT NOT NULL,
+      kind TEXT NOT NULL CHECK (kind IN ('call', 'message', 'session', 'service')),
+      note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_outreach_date
+      ON outreach_logs(log_date DESC, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS rhythm_signals (
+      signal_date TEXT PRIMARY KEY,
+      mood INTEGER,
+      urge_level INTEGER,
+      had_checkin INTEGER NOT NULL DEFAULT 0,
+      meeting_count INTEGER NOT NULL DEFAULT 0,
+      outreach_count INTEGER NOT NULL DEFAULT 0,
+      service_count INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS score_events (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL DEFAULT 'local-owner' REFERENCES users(id),
+      event_date TEXT NOT NULL,
+      category TEXT NOT NULL CHECK (category IN ('checkin', 'meeting', 'outreach', 'step_work', 'service')),
+      points INTEGER NOT NULL,
+      reason TEXT NOT NULL,
+      source_id TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_score_events_date
+      ON score_events(event_date DESC, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS ai_analyses (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL DEFAULT 'local-owner' REFERENCES users(id),
+      analysis_type TEXT NOT NULL CHECK (analysis_type IN ('pulse', 'weekly', 'step_readiness', 'risk')),
+      step_number INTEGER,
+      payload_json TEXT NOT NULL,
+      summary_text TEXT NOT NULL,
+      model_used TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_ai_analyses_created
+      ON ai_analyses(created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS step_reviews (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL DEFAULT 'local-owner' REFERENCES users(id),
+      step_number INTEGER NOT NULL CHECK (step_number >= 1 AND step_number <= 12),
+      status TEXT NOT NULL CHECK (status IN ('ai_review', 'pending_therapist', 'approved', 'needs_work', 'self_override')),
+      reviewer_contact_id TEXT REFERENCES support_contacts(id) ON DELETE SET NULL,
+      ai_summary TEXT NOT NULL DEFAULT '',
+      ai_depth_score INTEGER,
+      ai_follow_up_json TEXT NOT NULL DEFAULT '[]',
+      reviewer_note TEXT NOT NULL DEFAULT '',
+      score_at_submission INTEGER NOT NULL DEFAULT 0,
+      submitted_at TEXT NOT NULL,
+      reviewed_at TEXT,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_step_reviews_step
+      ON step_reviews(step_number, submitted_at DESC);
+
+    CREATE TABLE IF NOT EXISTS messaging_config (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      telegram_bot_token TEXT,
+      telegram_bot_username TEXT,
+      telegram_enabled INTEGER NOT NULL DEFAULT 0,
+      telegram_last_update_id INTEGER NOT NULL DEFAULT 0,
+      smtp_host TEXT NOT NULL DEFAULT '',
+      smtp_port INTEGER NOT NULL DEFAULT 587,
+      smtp_secure INTEGER NOT NULL DEFAULT 0,
+      smtp_user TEXT NOT NULL DEFAULT '',
+      smtp_pass TEXT,
+      smtp_from TEXT NOT NULL DEFAULT '',
+      email_enabled INTEGER NOT NULL DEFAULT 0,
+      verification_enabled INTEGER NOT NULL DEFAULT 0,
+      min_score_for_submit INTEGER NOT NULL DEFAULT 0,
+      grace_minutes INTEGER NOT NULL DEFAULT 120,
+      risk_alerts_enabled INTEGER NOT NULL DEFAULT 1,
+      risk_urge_threshold INTEGER NOT NULL DEFAULT 4,
+      risk_urge_consecutive_days INTEGER NOT NULL DEFAULT 2,
+      silence_alert_days INTEGER NOT NULL DEFAULT 3,
+      weekly_digest_day INTEGER NOT NULL DEFAULT 0,
+      weekly_digest_enabled INTEGER NOT NULL DEFAULT 1,
+      pending_return_review_id TEXT,
+      pending_return_chat_id TEXT,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS outbound_messages (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL DEFAULT 'local-owner' REFERENCES users(id),
+      contact_id TEXT REFERENCES support_contacts(id) ON DELETE SET NULL,
+      group_id TEXT REFERENCES groups(id) ON DELETE SET NULL,
+      channel TEXT NOT NULL CHECK (channel IN ('telegram', 'email')),
+      recipient_label TEXT NOT NULL,
+      message_type TEXT NOT NULL CHECK (message_type IN ('step_review', 'weekly_digest', 'risk_alert', 'user_ping', 'test', 'system')),
+      subject TEXT,
+      body_preview TEXT NOT NULL,
+      body_full TEXT NOT NULL,
+      status TEXT NOT NULL CHECK (status IN ('queued', 'pending_grace', 'sent', 'cancelled', 'failed')),
+      grace_until TEXT,
+      external_message_id TEXT,
+      error TEXT,
+      created_at TEXT NOT NULL,
+      sent_at TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_outbound_created
+      ON outbound_messages(created_at DESC);
   `);
+
+  ensureColumn(db, 'step_progress', 'user_id', "TEXT NOT NULL DEFAULT 'local-owner'");
+  ensureColumn(db, 'daily_checkins', 'user_id', "TEXT NOT NULL DEFAULT 'local-owner'");
+  ensureColumn(db, 'ai_messages', 'user_id', "TEXT NOT NULL DEFAULT 'local-owner'");
 
   const now = new Date().toISOString();
 
@@ -187,6 +380,15 @@ function initSchema(db: DatabaseSync): void {
   `).run(now);
 
   db.prepare(`
+    INSERT OR IGNORE INTO users (id, display_name, role, created_at, updated_at)
+    VALUES (?, '', 'member', ?, ?)
+  `).run(LOCAL_OWNER_ID, now, now);
+
+  db.prepare(`
+    INSERT OR IGNORE INTO messaging_config (id, updated_at) VALUES (1, ?)
+  `).run(now);
+
+  db.prepare(`
     INSERT OR IGNORE INTO ai_config (
       id, api_key, chat_model, tts_model, tts_voice, auto_play_audio,
       available_chat_models_json, available_tts_models_json, models_fetched_at, updated_at
@@ -222,7 +424,7 @@ export function closeDb(): void {
   }
 }
 
-function runInTransaction(db: DatabaseSync, fn: () => void): void {
+export function runInTransaction(db: DatabaseSync, fn: () => void): void {
   db.exec('BEGIN IMMEDIATE');
   try {
     fn();
@@ -669,9 +871,48 @@ export function updateProfile(patch: {
 
 export class StepLockedError extends Error {
   constructor(stepNumber: number) {
-    super(`Step ${stepNumber} is still in read-only preview until Step ${stepNumber - 1} is complete.`);
+    super(`Step ${stepNumber} is still locked until Step ${stepNumber - 1} is complete.`);
     this.name = 'StepLockedError';
   }
+}
+
+export class StepReviewRequiredError extends Error {
+  constructor(stepNumber: number) {
+    super(
+      `Step ${stepNumber} requires AI readiness check and therapist/sponsor approval before unlocking the next step.`
+    );
+    this.name = 'StepReviewRequiredError';
+  }
+}
+
+function recordScoreEventOnce(
+  db: DatabaseSync,
+  input: {
+    eventDate: string;
+    category: 'checkin' | 'meeting' | 'outreach' | 'step_work' | 'service';
+    points: number;
+    reason: string;
+    sourceId: string;
+  }
+): void {
+  const existing = db
+    .prepare('SELECT id FROM score_events WHERE source_id = ? LIMIT 1')
+    .get(input.sourceId);
+  if (existing) return;
+  const now = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO score_events (id, user_id, event_date, category, points, reason, source_id, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    crypto.randomUUID(),
+    LOCAL_OWNER_ID,
+    input.eventDate,
+    input.category,
+    input.points,
+    input.reason,
+    input.sourceId,
+    now
+  );
 }
 
 export function updateStepProgress(
@@ -680,6 +921,8 @@ export function updateStepProgress(
     completed?: boolean;
     actionCompleted?: boolean;
     reflectionEnvelope?: StoredEnvelope<StepReflectionData> | null;
+    selfOverride?: boolean;
+    _fromApproval?: boolean;
   }
 ): StepProgress {
   if (!Number.isInteger(stepNumber) || stepNumber < 1 || stepNumber > 12) {
@@ -700,7 +943,17 @@ export function updateStepProgress(
     throw new Error(`Missing step progress row for step ${stepNumber}`);
   }
 
+  if (patch.completed === true && !current.completed && !patch._fromApproval) {
+    const cfg = db
+      .prepare('SELECT verification_enabled FROM messaging_config WHERE id = 1')
+      .get() as { verification_enabled?: number } | undefined;
+    if (Number(cfg?.verification_enabled) === 1 && !patch.selfOverride) {
+      throw new StepReviewRequiredError(stepNumber);
+    }
+  }
+
   const now = new Date().toISOString();
+  const todayIso = getLocalTodayIso();
   const nextCompleted = patch.completed !== undefined ? patch.completed : current.completed;
   const nextCompletedAt =
     patch.completed === undefined
@@ -719,22 +972,64 @@ export function updateStepProgress(
         ? null
         : JSON.stringify(current.reflectionEnvelope);
 
-  db.prepare(`
-    UPDATE step_progress SET
-      completed = ?,
-      completed_at = ?,
-      action_completed = ?,
-      reflection_envelope = ?,
-      updated_at = ?
-    WHERE step_number = ?
-  `).run(
-    nextCompleted ? 1 : 0,
-    nextCompletedAt,
-    nextActionCompleted ? 1 : 0,
-    nextEnvelopeJson,
-    now,
-    stepNumber
-  );
+  runInTransaction(db, () => {
+    db.prepare(`
+      UPDATE step_progress SET
+        completed = ?,
+        completed_at = ?,
+        action_completed = ?,
+        reflection_envelope = ?,
+        updated_at = ?
+      WHERE step_number = ?
+    `).run(
+      nextCompleted ? 1 : 0,
+      nextCompletedAt,
+      nextActionCompleted ? 1 : 0,
+      nextEnvelopeJson,
+      now,
+      stepNumber
+    );
+
+    if (patch.reflectionEnvelope) {
+      recordScoreEventOnce(db, {
+        eventDate: todayIso,
+        category: 'step_work',
+        points: DEFAULT_POINTS.stepWorkSave,
+        reason: `Reflected on Step ${stepNumber}`,
+        sourceId: `step-work-${stepNumber}-${todayIso}`,
+      });
+    }
+
+    if (patch.actionCompleted === true && !current.actionCompleted) {
+      recordScoreEventOnce(db, {
+        eventDate: todayIso,
+        category: 'step_work',
+        points: DEFAULT_POINTS.practicalAction,
+        reason: `Completed practical action for Step ${stepNumber}`,
+        sourceId: `step-action-${stepNumber}`,
+      });
+    }
+
+    if (patch.completed === true && !current.completed && patch.selfOverride) {
+      db.prepare(`
+        INSERT INTO step_reviews (
+          id, user_id, step_number, status, reviewer_contact_id, ai_summary,
+          ai_depth_score, ai_follow_up_json, reviewer_note, score_at_submission,
+          submitted_at, reviewed_at, updated_at
+        ) VALUES (?, ?, ?, 'self_override', NULL, 'Completed via explicit self-override.', NULL, '[]', '', 0, ?, ?, ?)
+      `).run(crypto.randomUUID(), LOCAL_OWNER_ID, stepNumber, now, now, now);
+    }
+
+    if (patch.completed === true && !current.completed && patch._fromApproval) {
+      recordScoreEventOnce(db, {
+        eventDate: todayIso,
+        category: 'step_work',
+        points: DEFAULT_POINTS.stepApproved,
+        reason: `Step ${stepNumber} verified and unlocked next step`,
+        sourceId: `step-approved-${stepNumber}`,
+      });
+    }
+  });
 
   const updatedRow = db
     .prepare('SELECT * FROM step_progress WHERE step_number = ?')
@@ -745,14 +1040,40 @@ export function updateStepProgress(
 export function createCheckin(input: {
   checkinDate: string;
   envelope: StoredEnvelope<CheckinData>;
+  signal?: { mood: number; urgeLevel: number };
 }): DailyCheckin {
   const db = getDb();
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
-  db.prepare(`
-    INSERT INTO daily_checkins (id, checkin_date, envelope, created_at)
-    VALUES (?, ?, ?, ?)
-  `).run(id, input.checkinDate, JSON.stringify(input.envelope), now);
+  const mood =
+    input.signal?.mood ?? (!input.envelope.encrypted ? input.envelope.data.mood : null);
+  const urgeLevel =
+    input.signal?.urgeLevel ?? (!input.envelope.encrypted ? input.envelope.data.urgeLevel : null);
+
+  runInTransaction(db, () => {
+    db.prepare(`
+      INSERT INTO daily_checkins (id, user_id, checkin_date, envelope, created_at)
+      VALUES (?, ?, ?, ?, ?)
+    `).run(id, LOCAL_OWNER_ID, input.checkinDate, JSON.stringify(input.envelope), now);
+
+    db.prepare(`
+      INSERT INTO rhythm_signals (signal_date, mood, urge_level, had_checkin, meeting_count, outreach_count, service_count, updated_at)
+      VALUES (?, ?, ?, 1, 0, 0, 0, ?)
+      ON CONFLICT(signal_date) DO UPDATE SET
+        mood = COALESCE(excluded.mood, rhythm_signals.mood),
+        urge_level = COALESCE(excluded.urge_level, rhythm_signals.urge_level),
+        had_checkin = 1,
+        updated_at = excluded.updated_at
+    `).run(input.checkinDate, mood, urgeLevel, now);
+
+    recordScoreEventOnce(db, {
+      eventDate: input.checkinDate,
+      category: 'checkin',
+      points: DEFAULT_POINTS.checkin,
+      reason: `Daily check-in (${input.checkinDate})`,
+      sourceId: `checkin-${input.checkinDate}`,
+    });
+  });
 
   const row = db
     .prepare('SELECT * FROM daily_checkins WHERE id = ?')
@@ -970,6 +1291,18 @@ export function resetAllUserData(): AppState {
     `).run(DEFAULT_CHAT_MODEL, DEFAULT_TTS_MODEL, DEFAULT_TTS_VOICE, now);
 
     db.prepare('DELETE FROM ai_messages').run();
+    db.prepare('DELETE FROM outbound_messages').run();
+    db.prepare('DELETE FROM step_reviews').run();
+    db.prepare('DELETE FROM ai_analyses').run();
+    db.prepare('DELETE FROM score_events').run();
+    db.prepare('DELETE FROM rhythm_signals').run();
+    db.prepare('DELETE FROM outreach_logs').run();
+    db.prepare('DELETE FROM meetings').run();
+    db.prepare('DELETE FROM support_contacts').run();
+    db.prepare('DELETE FROM group_memberships').run();
+    db.prepare('DELETE FROM groups').run();
+    db.prepare('DELETE FROM messaging_config').run();
+    db.prepare('INSERT INTO messaging_config (id, updated_at) VALUES (1, ?)').run(now);
   });
   return getAppState();
 }

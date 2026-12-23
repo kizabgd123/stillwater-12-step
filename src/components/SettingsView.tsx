@@ -1,8 +1,8 @@
 'use client';
 
-import { useRef, useState } from 'react';
-import { Download, Lock, ShieldCheck, Trash2, Upload } from 'lucide-react';
-import type { BackupPayload, Framing } from '@/lib/types';
+import { useEffect, useRef, useState } from 'react';
+import { Download, Lock, RefreshCw, Send, ShieldCheck, Trash2, Upload } from 'lucide-react';
+import type { BackupPayload, Framing, MessagingConfigPublic } from '@/lib/types';
 import { useRecovery } from './RecoveryProvider';
 import { GeminiConfigFields, type GeminiDraftConfig } from './GeminiConfigFields';
 import { UnlockCard } from './UnlockCard';
@@ -47,6 +47,84 @@ export function SettingsView() {
   const [backupError, setBackupError] = useState('');
   const [confirmErase, setConfirmErase] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Messaging & level locking state
+  const [msgCfg, setMsgCfg] = useState<MessagingConfigPublic | null>(null);
+  const [tgTokenInput, setTgTokenInput] = useState('');
+  const [smtpHost, setSmtpHost] = useState('');
+  const [smtpPort, setSmtpPort] = useState(587);
+  const [smtpSecure, setSmtpSecure] = useState(false);
+  const [smtpUser, setSmtpUser] = useState('');
+  const [smtpPassInput, setSmtpPassInput] = useState('');
+  const [smtpFrom, setSmtpFrom] = useState('');
+  const [verificationEnabled, setVerificationEnabled] = useState(false);
+  const [minScoreForSubmit, setMinScoreForSubmit] = useState(0);
+  const [graceMinutes, setGraceMinutes] = useState(120);
+  const [riskAlertsEnabled, setRiskAlertsEnabled] = useState(true);
+  const [msgNotice, setMsgNotice] = useState('');
+  const [msgError, setMsgError] = useState('');
+  const [msgBusy, setMsgBusy] = useState(false);
+
+  useEffect(() => {
+    fetch('/api/messaging/config', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { messagingConfig?: MessagingConfigPublic } | null) => {
+        if (!data?.messagingConfig) return;
+        const c = data.messagingConfig;
+        setMsgCfg(c);
+        setSmtpHost(c.smtpHost);
+        setSmtpPort(c.smtpPort);
+        setSmtpSecure(c.smtpSecure);
+        setSmtpUser(c.smtpUser);
+        setSmtpFrom(c.smtpFrom);
+        setVerificationEnabled(c.verificationEnabled);
+        setMinScoreForSubmit(c.minScoreForSubmit);
+        setGraceMinutes(c.graceMinutes);
+        setRiskAlertsEnabled(c.riskAlertsEnabled);
+      })
+      .catch(() => undefined);
+  }, []);
+
+  const handleSaveMessaging = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMsgBusy(true);
+    setMsgError('');
+    setMsgNotice('');
+    try {
+      const res = await fetch('/api/messaging/config', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...(tgTokenInput.trim() ? { telegramBotToken: tgTokenInput.trim(), telegramEnabled: true } : {}),
+          smtpHost: smtpHost.trim(),
+          smtpPort,
+          smtpSecure,
+          smtpUser: smtpUser.trim(),
+          ...(smtpPassInput.trim() ? { smtpPass: smtpPassInput.trim(), emailEnabled: true } : {}),
+          smtpFrom: smtpFrom.trim(),
+          verificationEnabled,
+          minScoreForSubmit,
+          graceMinutes,
+          riskAlertsEnabled,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setMsgError(data.error || 'Could not save messaging settings.');
+        return;
+      }
+      setMsgCfg(data.messagingConfig);
+      setTgTokenInput('');
+      setSmtpPassInput('');
+      setMsgNotice(
+        data.messagingConfig.telegramBotUsername
+          ? `Saved! Connected Telegram bot: @${data.messagingConfig.telegramBotUsername}`
+          : 'Messaging & locking rules saved locally.'
+      );
+    } finally {
+      setMsgBusy(false);
+    }
+  };
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -276,6 +354,139 @@ export function SettingsView() {
             }));
           }}
         />
+      </section>
+
+      <section className="card stack-md" aria-label="Telegram, Email and level locking settings">
+        <div className="stack-sm" style={{ gap: 2 }}>
+          <h2 className="font-serif" style={{ fontSize: '1.45rem' }}>
+            Therapist Messaging &amp; Level Locking
+          </h2>
+          <p className="field-hint">
+            Configure your Telegram bot (long-polling, zero Meta review) and optional SMTP Email
+            for weekly digests. Tokens and passwords are stored locally in SQLite and always masked.
+          </p>
+        </div>
+
+        <form onSubmit={handleSaveMessaging} className="stack-md">
+          <div className="field">
+            <span className="field-label">
+              Telegram Bot Token {msgCfg?.hasTelegramToken ? `(Saved: ${msgCfg.telegramTokenMasked}${msgCfg.telegramBotUsername ? ` · @${msgCfg.telegramBotUsername}` : ''})` : ''}
+            </span>
+            <input
+              type="password"
+              className="input"
+              value={tgTokenInput}
+              onChange={(e) => setTgTokenInput(e.target.value)}
+              placeholder={msgCfg?.hasTelegramToken ? 'Leave blank to keep saved token' : 'Paste token from @BotFather'}
+              autoComplete="off"
+            />
+          </div>
+
+          <div className="model-grid">
+            <label className="field">
+              <span className="field-label">SMTP Host (optional)</span>
+              <input type="text" className="input" value={smtpHost} onChange={(e) => setSmtpHost(e.target.value)} placeholder="smtp.gmail.com" />
+            </label>
+            <label className="field">
+              <span className="field-label">SMTP Port</span>
+              <input type="number" className="input" value={smtpPort} onChange={(e) => setSmtpPort(Number(e.target.value) || 587)} />
+            </label>
+          </div>
+
+          <div className="model-grid">
+            <label className="field">
+              <span className="field-label">SMTP User</span>
+              <input type="text" className="input" value={smtpUser} onChange={(e) => setSmtpUser(e.target.value)} placeholder="you@example.com" />
+            </label>
+            <label className="field">
+              <span className="field-label">SMTP Password {msgCfg?.hasSmtpPass ? `(Saved: ${msgCfg.smtpPassMasked})` : ''}</span>
+              <input
+                type="password"
+                className="input"
+                value={smtpPassInput}
+                onChange={(e) => setSmtpPassInput(e.target.value)}
+                placeholder="App password"
+                autoComplete="off"
+              />
+            </label>
+          </div>
+
+          <label className="field">
+            <span className="field-label">From email</span>
+            <input type="email" className="input" value={smtpFrom} onChange={(e) => setSmtpFrom(e.target.value)} placeholder="you@example.com" />
+          </label>
+
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={verificationEnabled}
+              onChange={(e) => setVerificationEnabled(e.target.checked)}
+            />
+            <span>Require AI readiness + therapist/sponsor verification to unlock next step</span>
+          </label>
+
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={riskAlertsEnabled}
+              onChange={(e) => setRiskAlertsEnabled(e.target.checked)}
+            />
+            <span>Allow discrete risk/silence alerts after grace countdown (never includes journal text)</span>
+          </label>
+
+          <div className="model-grid">
+            <label className="field">
+              <span className="field-label">Min weekly Rhythm Score to submit (0–100)</span>
+              <input
+                type="number"
+                min={0}
+                max={100}
+                className="input"
+                value={minScoreForSubmit}
+                onChange={(e) => setMinScoreForSubmit(Math.max(0, Math.min(100, Number(e.target.value) || 0)))}
+              />
+            </label>
+            <label className="field">
+              <span className="field-label">Risk alert grace countdown (minutes)</span>
+              <input
+                type="number"
+                min={0}
+                max={1440}
+                className="input"
+                value={graceMinutes}
+                onChange={(e) => setGraceMinutes(Math.max(0, Math.min(1440, Number(e.target.value) || 0)))}
+              />
+            </label>
+          </div>
+
+          {msgError && <p className="callout callout-danger">{msgError}</p>}
+          {msgNotice && <p className="callout callout-sage">{msgNotice}</p>}
+
+          <div className="row-gap">
+            <button type="submit" className="btn btn-primary btn-sm" disabled={msgBusy}>
+              <Send size={14} aria-hidden="true" />
+              <span>{msgBusy ? 'Saving…' : 'Save & verify messaging'}</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={msgBusy || !msgCfg?.hasTelegramToken}
+              onClick={() => {
+                setMsgError('');
+                setMsgNotice('');
+                void fetch('/api/messaging/poll', { method: 'POST' })
+                  .then((r) => r.json().then((d) => ({ ok: r.ok, d })))
+                  .then(({ ok, d }) => {
+                    if (!ok) setMsgError(d.error || 'Polling failed.');
+                    else setMsgNotice(`Polled Telegram: ${d.telegram.fetched} update(s) processed.`);
+                  });
+              }}
+            >
+              <RefreshCw size={14} aria-hidden="true" />
+              <span>Sync Telegram updates</span>
+            </button>
+          </div>
+        </form>
       </section>
 
       <section className="card stack-md" aria-label="Encryption vault">

@@ -293,7 +293,11 @@ export function RecoveryProvider({
       const res = await fetch('/api/checkins', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ checkinDate, envelope }),
+        body: JSON.stringify({
+          checkinDate,
+          envelope,
+          signal: { mood: data.mood, urgeLevel: data.urgeLevel },
+        }),
       });
       const { checkin } = await expectOk<{ checkin: DailyCheckin }>(res);
       setState((prev) => ({
