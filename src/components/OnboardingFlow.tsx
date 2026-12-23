@@ -81,8 +81,8 @@ export function OnboardingFlow() {
             <span className="eyebrow">Welcome to Stillwater</span>
             <h1 className="onboarding-title">A quiet place to walk the twelve steps, one honest page at a time.</h1>
             <p style={{ color: 'var(--ink-secondary)', fontSize: '1.05rem', marginTop: 6 }}>
-              No streaks that shame you. No feeds, accounts, or analytics. Just clear step summaries,
-              gentle reflection prompts, and one practical action at a time—kept locally on your device.
+              Gentle streaks that encourage without shaming. No feeds or analytics. Just clear step
+              summaries, reflection prompts, daily rituals, and one practical action at a time.
             </p>
           </div>
 
@@ -104,7 +104,7 @@ export function OnboardingFlow() {
             <p style={{ color: 'var(--ink-secondary)', fontSize: '0.9rem' }}>
               On the next step you can upload or paste a Gemini API key, select your conversation
               model, and select a separate text-to-audio model &amp; voice so Stillwater can talk
-              with you based on your past reflections—all saved on your local disk.
+              with you based on your past reflections—saved privately in your account.
             </p>
             <div className="placeholder-strip" aria-label="API and model setup placeholders">
               <span>API key: <code>AIza...</code></span>
@@ -115,7 +115,7 @@ export function OnboardingFlow() {
 
           <div className="row-inline-icon" style={{ color: 'var(--accent)', fontSize: '0.92rem' }}>
             <ShieldCheck size={18} aria-hidden="true" />
-            <span>Private by design: saved in local SQLite with optional AES-256 passphrase encryption.</span>
+            <span>Private by design: saved in your own account with optional AES-256 passphrase encryption.</span>
           </div>
 
           <label className="checkbox-row">

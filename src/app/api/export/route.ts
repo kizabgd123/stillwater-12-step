@@ -1,18 +1,24 @@
 import { NextResponse } from 'next/server';
-import { buildExportPayload } from '@/lib/db';
+import { verifyBearerRequest } from '@/lib/auth-server.ts';
+import { buildExportPayloadForUser, getOrCreateUser } from '@/db/repository.ts';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
-export async function GET() {
+export async function GET(request: Request) {
+  const decoded = await verifyBearerRequest(request);
+  if (!decoded) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
   try {
-    const payload = buildExportPayload();
-    const stamp = payload.exportedAt.slice(0, 10);
+    const user = await getOrCreateUser(decoded.uid, decoded.email ?? '');
+    const payload = await buildExportPayloadForUser(user.id);
+    const dateStamp = payload.exportedAt.slice(0, 10);
     return new NextResponse(JSON.stringify(payload, null, 2), {
       status: 200,
       headers: {
         'Content-Type': 'application/json; charset=utf-8',
-        'Content-Disposition': `attachment; filename="stillwater-backup-${stamp}.json"`,
+        'Content-Disposition': `attachment; filename="stillwater-backup-${dateStamp}.json"`,
         'Cache-Control': 'no-store',
       },
     });

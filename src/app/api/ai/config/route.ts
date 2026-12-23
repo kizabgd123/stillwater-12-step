@@ -1,13 +1,25 @@
 import { NextResponse } from 'next/server';
-import { clearAiApiKey, getAiConfigPublic, updateAiConfig } from '@/lib/db';
-import { aiConfigPatchSchema } from '@/lib/validation';
+import { verifyBearerRequest } from '@/lib/auth-server.ts';
+import {
+  clearAiApiKeyForUser,
+  getAiConfigPublicForUser,
+  getOrCreateUser,
+  updateAiConfigForUser,
+} from '@/db/repository.ts';
+import { aiConfigPatchSchema } from '@/lib/validation.ts';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
-export async function GET() {
+export async function GET(request: Request) {
+  const decoded = await verifyBearerRequest(request);
+  if (!decoded) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
   try {
-    return NextResponse.json({ aiConfig: getAiConfigPublic() }, { headers: { 'Cache-Control': 'no-store' } });
+    const user = await getOrCreateUser(decoded.uid, decoded.email ?? '');
+    const aiConfig = await getAiConfigPublicForUser(user.id);
+    return NextResponse.json({ aiConfig }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (err) {
     console.error('GET /api/ai/config failed:', err);
     return NextResponse.json({ error: 'Unable to load AI settings.' }, { status: 500 });
@@ -15,6 +27,10 @@ export async function GET() {
 }
 
 export async function PUT(request: Request) {
+  const decoded = await verifyBearerRequest(request);
+  if (!decoded) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
   try {
     const body = await request.json();
     const parsed = aiConfigPatchSchema.safeParse(body);
@@ -24,7 +40,8 @@ export async function PUT(request: Request) {
         { status: 400 }
       );
     }
-    const aiConfig = updateAiConfig(parsed.data);
+    const user = await getOrCreateUser(decoded.uid, decoded.email ?? '');
+    const aiConfig = await updateAiConfigForUser(user.id, parsed.data);
     return NextResponse.json({ aiConfig });
   } catch (err) {
     console.error('PUT /api/ai/config failed:', err);
@@ -32,9 +49,14 @@ export async function PUT(request: Request) {
   }
 }
 
-export async function DELETE() {
+export async function DELETE(request: Request) {
+  const decoded = await verifyBearerRequest(request);
+  if (!decoded) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
   try {
-    const aiConfig = clearAiApiKey();
+    const user = await getOrCreateUser(decoded.uid, decoded.email ?? '');
+    const aiConfig = await clearAiApiKeyForUser(user.id);
     return NextResponse.json({ aiConfig });
   } catch (err) {
     console.error('DELETE /api/ai/config failed:', err);

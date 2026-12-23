@@ -1,7 +1,8 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { Download, Lock, ShieldCheck, Trash2, Upload } from 'lucide-react';
+import { Download, Lock, LogOut, ShieldCheck, Trash2, Upload } from 'lucide-react';
+import { authFetch } from '@/lib/firebase';
 import type { BackupPayload, Framing } from '@/lib/types';
 import { useRecovery } from './RecoveryProvider';
 import { GeminiConfigFields, type GeminiDraftConfig } from './GeminiConfigFields';
@@ -10,8 +11,10 @@ import { UnlockCard } from './UnlockCard';
 export function SettingsView() {
   const {
     state,
+    userEmail,
     isVaultLocked,
     isBusy,
+    signOutUser,
     patchProfile,
     saveAiConfig,
     removeAiApiKey,
@@ -45,6 +48,7 @@ export function SettingsView() {
   const [vaultError, setVaultError] = useState('');
   const [backupMessage, setBackupMessage] = useState('');
   const [backupError, setBackupError] = useState('');
+  const [exporting, setExporting] = useState(false);
   const [confirmErase, setConfirmErase] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -94,9 +98,38 @@ export function SettingsView() {
     setVaultMessage('');
     try {
       await disableEncryption();
-      setVaultMessage('Passphrase lock removed. Reflections remain stored locally without encryption.');
+      setVaultMessage('Passphrase lock removed. Reflections remain stored privately without extra encryption.');
     } catch (err) {
       setVaultError(err instanceof Error ? err.message : 'Unable to disable encryption.');
+    }
+  };
+
+  const handleExportBackup = async () => {
+    setBackupError('');
+    setBackupMessage('');
+    setExporting(true);
+    try {
+      const res = await authFetch('/api/export', { cache: 'no-store' });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(
+          typeof errData?.error === 'string' ? errData.error : 'Could not export backup.'
+        );
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `stillwater-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setBackupMessage('Backup downloaded successfully.');
+    } catch (err) {
+      setBackupError(err instanceof Error ? err.message : 'Could not export backup.');
+    } finally {
+      setExporting(false);
     }
   };
 
@@ -126,11 +159,33 @@ export function SettingsView() {
     <div className="main-narrow stack-lg fade-rise">
       <div className="stack-sm">
         <span className="eyebrow">Privacy &amp; Preferences</span>
-        <h1 className="hero-heading">Settings &amp; Local Vault</h1>
+        <h1 className="hero-heading">Settings &amp; Privacy Vault</h1>
         <p style={{ color: 'var(--ink-secondary)' }}>
-          Everything in Stillwater stays on this device with zero analytics or third-party tracking.
+          Everything in Stillwater is private to your account with zero analytics or third-party
+          tracking.
         </p>
       </div>
+
+      <section className="card row-between" aria-label="Signed-in account">
+        <div className="stack-sm" style={{ gap: 2 }}>
+          <h2 className="font-serif" style={{ fontSize: '1.35rem' }}>
+            Private account
+          </h2>
+          <span className="field-hint">
+            {userEmail ? `Signed in as ${userEmail}` : 'Signed in'}
+          </span>
+        </div>
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          onClick={() => {
+            void signOutUser();
+          }}
+        >
+          <LogOut size={14} aria-hidden="true" />
+          <span>Sign out</span>
+        </button>
+      </section>
 
       <section className="card stack-md">
         <h2 className="font-serif" style={{ fontSize: '1.45rem' }}>
@@ -230,9 +285,9 @@ export function SettingsView() {
             Gemini AI &amp; Text-to-Audio
           </h2>
           <p className="field-hint">
-            Your Gemini API key is stored directly in the local SQLite database on this disk and
-            masked in the interface. Unlocked step reflections and recent check-ins are sent to
-            Gemini automatically when you chat in Companion.
+            Your Gemini API key is stored privately in your account and masked in the interface.
+            Unlocked step reflections and recent check-ins are sent to Gemini when you chat in
+            Companion.
           </p>
         </div>
 
@@ -362,13 +417,20 @@ export function SettingsView() {
 
       <section className="card stack-md" aria-label="Backup and reset">
         <h2 className="font-serif" style={{ fontSize: '1.45rem' }}>
-          Backup &amp; local data
+          Backup &amp; account data
         </h2>
         <div className="row-gap">
-          <a href="/api/export" className="btn btn-secondary btn-sm" download>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            disabled={exporting}
+            onClick={() => {
+              void handleExportBackup();
+            }}
+          >
             <Download size={15} aria-hidden="true" />
-            <span>Export JSON backup</span>
-          </a>
+            <span>{exporting ? 'Exporting…' : 'Export JSON backup'}</span>
+          </button>
           <button
             type="button"
             className="btn btn-secondary btn-sm"
@@ -400,13 +462,13 @@ export function SettingsView() {
               onClick={() => setConfirmErase(true)}
             >
               <Trash2 size={15} aria-hidden="true" />
-              <span>Erase all local data</span>
+              <span>Erase all account data</span>
             </button>
           ) : (
             <div className="callout callout-danger stack-sm">
-              <strong>Erase every reflection, check-in, and step completion?</strong>
+              <strong>Erase every reflection, check-in, ritual, and step completion?</strong>
               <span style={{ fontSize: '0.9rem' }}>
-                This permanently clears your local SQLite database on this machine and returns to
+                This permanently clears all data in your private Stillwater account and returns to
                 onboarding.
               </span>
               <div className="row-gap">

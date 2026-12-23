@@ -2,6 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { Check, KeyRound, RefreshCw, Sparkles, Trash2, Upload, Volume2 } from 'lucide-react';
+import { authFetch } from '@/lib/firebase';
 import {
   DEFAULT_CHAT_MODEL,
   DEFAULT_TTS_MODEL,
@@ -155,7 +156,7 @@ export function GeminiConfigFields({
     try {
       await onSave();
       setFileName('');
-      setStatusMsg('Gemini API key and model selections saved to your local SQLite database.');
+      setStatusMsg('Gemini API key and model selections saved to your private account.');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Could not save Gemini setup.');
     } finally {
@@ -171,7 +172,7 @@ export function GeminiConfigFields({
     setTestingVoice(true);
     setErrorMsg('');
     try {
-      const res = await fetch('/api/ai/tts', {
+      const res = await authFetch('/api/ai/tts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -273,7 +274,7 @@ export function GeminiConfigFields({
         </div>
 
         <span className="field-hint">
-          Supports raw <code>.txt</code>, <code>.env</code> (<code>GEMINI_API_KEY=...</code>), or <code>.json</code> files. Stored in your local SQLite database and masked in the UI.
+          Supports raw <code>.txt</code>, <code>.env</code> (<code>GEMINI_API_KEY=...</code>), or <code>.json</code> files. Stored in your private account and masked in the UI.
         </span>
       </div>
 

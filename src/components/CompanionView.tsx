@@ -12,6 +12,7 @@ import {
   Trash2,
   Volume2,
 } from 'lucide-react';
+import { authFetch } from '@/lib/firebase';
 import { countCompletedSteps } from '@/lib/progression';
 import type { AiMessage } from '@/lib/types';
 import { useRecovery } from './RecoveryProvider';
@@ -82,7 +83,7 @@ export function CompanionView({ stepContext }: { stepContext?: number | null }) 
 
   useEffect(() => {
     let cancelled = false;
-    fetch('/api/ai/messages', { cache: 'no-store' })
+    authFetch('/api/ai/messages', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : { messages: [] }))
       .then((data: { messages?: AiMessage[] }) => {
         if (!cancelled && Array.isArray(data.messages)) {
@@ -133,7 +134,7 @@ export function CompanionView({ stepContext }: { stepContext?: number | null }) 
       if (!url) {
         setLoadingAudioId(message.id);
         try {
-          const res = await fetch('/api/ai/tts', {
+          const res = await authFetch('/api/ai/tts', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -191,7 +192,7 @@ export function CompanionView({ stepContext }: { stepContext?: number | null }) 
     setSending(true);
     try {
       const context = await buildAiContextSnapshot();
-      const res = await fetch('/api/ai/chat', {
+      const res = await authFetch('/api/ai/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -250,7 +251,7 @@ export function CompanionView({ stepContext }: { stepContext?: number | null }) 
         setTranscribing(true);
         try {
           const audioBase64 = await blobToBase64(blob);
-          const res = await fetch('/api/ai/transcribe', {
+          const res = await authFetch('/api/ai/transcribe', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ audioBase64, mimeType }),
@@ -278,7 +279,7 @@ export function CompanionView({ stepContext }: { stepContext?: number | null }) 
 
   const handleClearChat = async () => {
     stopPlayback();
-    const res = await fetch('/api/ai/messages', { method: 'DELETE' });
+    const res = await authFetch('/api/ai/messages', { method: 'DELETE' });
     if (res.ok) {
       for (const url of audioUrlCacheRef.current.values()) URL.revokeObjectURL(url);
       audioUrlCacheRef.current.clear();
@@ -317,7 +318,7 @@ export function CompanionView({ stepContext }: { stepContext?: number | null }) 
             </h2>
             <p className="field-hint">
               Paste or upload your Gemini API key to load available conversation and text-to-audio
-              models. Everything stays saved in your local SQLite database.
+              models. Everything stays saved in your private Stillwater account.
             </p>
           </div>
           <GeminiConfigFields

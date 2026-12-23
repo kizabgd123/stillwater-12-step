@@ -19,6 +19,8 @@ import type {
   BackupPayload,
   CheckinData,
   DailyCheckin,
+  DailyReflection,
+  DailyReflectionData,
   Framing,
   Profile,
   RecoveryStep,
@@ -102,6 +104,17 @@ function initSchema(db: DatabaseSync): void {
 
     CREATE INDEX IF NOT EXISTS idx_checkins_date
       ON daily_checkins(checkin_date DESC, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS daily_reflections (
+      id TEXT PRIMARY KEY,
+      reflection_date TEXT NOT NULL,
+      quote_id TEXT NOT NULL,
+      envelope TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_daily_reflections_date
+      ON daily_reflections(reflection_date DESC, created_at DESC);
 
     CREATE TABLE IF NOT EXISTS ai_config (
       id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -292,6 +305,13 @@ function mapProgress(row: Record<string, unknown>): StepProgress {
     reflectionEnvelope: parseEnvelope<StepReflectionData>(
       row.reflection_envelope ? String(row.reflection_envelope) : null
     ),
+    readinessScore: null,
+    readinessLabel: null,
+    readinessConfidence: null,
+    actionGrounded: null,
+    safetyElevated: false,
+    safetyScore: null,
+    readinessCheckedAt: null,
     updatedAt: String(row.updated_at),
   };
 }
@@ -304,6 +324,20 @@ function mapCheckin(row: Record<string, unknown>): DailyCheckin {
   return {
     id: String(row.id),
     checkinDate: String(row.checkin_date),
+    envelope: parsed,
+    createdAt: String(row.created_at),
+  };
+}
+
+function mapDailyReflection(row: Record<string, unknown>): DailyReflection {
+  const parsed = parseEnvelope<DailyReflectionData>(String(row.envelope));
+  if (!parsed) {
+    throw new Error(`Corrupt reflection envelope for ${String(row.id)}`);
+  }
+  return {
+    id: String(row.id),
+    reflectionDate: String(row.reflection_date),
+    quoteId: String(row.quote_id),
     envelope: parsed,
     createdAt: String(row.created_at),
   };
@@ -522,6 +556,9 @@ export function getAppState(): AppState {
   const checkinRows = db
     .prepare('SELECT * FROM daily_checkins ORDER BY checkin_date DESC, created_at DESC LIMIT 90')
     .all() as Record<string, unknown>[];
+  const reflectionRows = db
+    .prepare('SELECT * FROM daily_reflections ORDER BY reflection_date DESC, created_at DESC LIMIT 180')
+    .all() as Record<string, unknown>[];
 
   return {
     profile: mapProfile(profileRow),
@@ -530,6 +567,10 @@ export function getAppState(): AppState {
     steps: stepRows.map(mapStep),
     progress: progressRows.map(mapProgress),
     checkins: checkinRows.map(mapCheckin),
+    reflections: reflectionRows.map(mapDailyReflection),
+    rituals: [],
+    supportContacts: [],
+    copingStrategies: [],
   };
 }
 
@@ -766,6 +807,46 @@ export function deleteCheckin(id: string): boolean {
   return Number(result.changes) > 0;
 }
 
+export function createDailyReflection(input: {
+  reflectionDate: string;
+  quoteId: string;
+  envelope: StoredEnvelope<DailyReflectionData>;
+}): DailyReflection {
+  const db = getDb();
+  const id = crypto.randomUUID();
+  const now = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO daily_reflections (id, reflection_date, quote_id, envelope, created_at)
+    VALUES (?, ?, ?, ?, ?)
+  `).run(id, input.reflectionDate, input.quoteId, JSON.stringify(input.envelope), now);
+
+  const row = db
+    .prepare('SELECT * FROM daily_reflections WHERE id = ?')
+    .get(id) as Record<string, unknown>;
+  return mapDailyReflection(row);
+}
+
+export function updateDailyReflection(
+  id: string,
+  input: { envelope: StoredEnvelope<DailyReflectionData> }
+): DailyReflection | null {
+  const db = getDb();
+  const result = db
+    .prepare('UPDATE daily_reflections SET envelope = ? WHERE id = ?')
+    .run(JSON.stringify(input.envelope), id);
+  if (Number(result.changes) === 0) return null;
+  const row = db
+    .prepare('SELECT * FROM daily_reflections WHERE id = ?')
+    .get(id) as Record<string, unknown>;
+  return mapDailyReflection(row);
+}
+
+export function deleteDailyReflection(id: string): boolean {
+  const db = getDb();
+  const result = db.prepare('DELETE FROM daily_reflections WHERE id = ?').run(id);
+  return Number(result.changes) > 0;
+}
+
 export function rotateVault(input: {
   vault: Omit<VaultConfig, 'updatedAt'>;
   steps: Array<{
@@ -775,6 +856,10 @@ export function rotateVault(input: {
   checkins: Array<{
     id: string;
     envelope: StoredEnvelope<CheckinData>;
+  }>;
+  reflections?: Array<{
+    id: string;
+    envelope: StoredEnvelope<DailyReflectionData>;
   }>;
 }): AppState {
   const db = getDb();
@@ -816,6 +901,15 @@ export function rotateVault(input: {
     for (const item of input.checkins) {
       updateCheckinStmt.run(JSON.stringify(item.envelope), item.id);
     }
+
+    if (input.reflections?.length) {
+      const updateReflectionStmt = db.prepare(`
+        UPDATE daily_reflections SET envelope = ? WHERE id = ?
+      `);
+      for (const item of input.reflections) {
+        updateReflectionStmt.run(JSON.stringify(item.envelope), item.id);
+      }
+    }
   });
   return getAppState();
 }
@@ -829,6 +923,7 @@ export function buildExportPayload(): BackupPayload {
     vault: state.vault,
     progress: state.progress,
     checkins: state.checkins,
+    reflections: state.reflections,
   };
 }
 
@@ -913,6 +1008,23 @@ export function importBackup(payload: Omit<BackupPayload, 'vault'> & {
     for (const c of payload.checkins) {
       insertCheckin.run(c.id, c.checkinDate, JSON.stringify(c.envelope), c.createdAt);
     }
+
+    db.prepare('DELETE FROM daily_reflections').run();
+    if (payload.reflections?.length) {
+      const insertReflection = db.prepare(`
+        INSERT INTO daily_reflections (id, reflection_date, quote_id, envelope, created_at)
+        VALUES (?, ?, ?, ?, ?)
+      `);
+      for (const r of payload.reflections) {
+        insertReflection.run(
+          r.id,
+          r.reflectionDate,
+          r.quoteId,
+          JSON.stringify(r.envelope),
+          r.createdAt
+        );
+      }
+    }
   });
   return getAppState();
 }
@@ -954,6 +1066,7 @@ export function resetAllUserData(): AppState {
     `).run(now);
 
     db.prepare('DELETE FROM daily_checkins').run();
+    db.prepare('DELETE FROM daily_reflections').run();
 
     db.prepare(`
       UPDATE ai_config SET

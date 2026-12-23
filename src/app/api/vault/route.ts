@@ -1,10 +1,15 @@
 import { NextResponse } from 'next/server';
-import { rotateVault } from '@/lib/db';
-import { vaultRotateSchema } from '@/lib/validation';
+import { verifyBearerRequest } from '@/lib/auth-server.ts';
+import { getOrCreateUser, rotateVaultForUser } from '@/db/repository.ts';
+import { vaultRotateSchema } from '@/lib/validation.ts';
 
 export const runtime = 'nodejs';
 
 export async function POST(request: Request) {
+  const decoded = await verifyBearerRequest(request);
+  if (!decoded) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
   try {
     const body = await request.json();
     const parsed = vaultRotateSchema.safeParse(body);
@@ -24,7 +29,8 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
-    const state = rotateVault(parsed.data);
+    const user = await getOrCreateUser(decoded.uid, decoded.email ?? '');
+    const state = await rotateVaultForUser(user.id, parsed.data, user.email);
     return NextResponse.json(state);
   } catch (err) {
     console.error('POST /api/vault failed:', err);

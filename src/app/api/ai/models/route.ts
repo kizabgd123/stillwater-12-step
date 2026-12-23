@@ -1,11 +1,20 @@
 import { NextResponse } from 'next/server';
-import { getAiConfigSecret, updateAiConfig } from '@/lib/db';
-import { GeminiApiError, listGeminiModels } from '@/lib/gemini';
-import { aiModelsDiscoverSchema } from '@/lib/validation';
+import { verifyBearerRequest } from '@/lib/auth-server.ts';
+import {
+  getAiConfigSecretForUser,
+  getOrCreateUser,
+  updateAiConfigForUser,
+} from '@/db/repository.ts';
+import { GeminiApiError, listGeminiModels } from '@/lib/gemini.ts';
+import { aiModelsDiscoverSchema } from '@/lib/validation.ts';
 
 export const runtime = 'nodejs';
 
 export async function POST(request: Request) {
+  const decoded = await verifyBearerRequest(request);
+  if (!decoded) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
   try {
     const body = await request.json().catch(() => ({}));
     const parsed = aiModelsDiscoverSchema.safeParse(body);
@@ -13,7 +22,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Invalid API key input.' }, { status: 400 });
     }
 
-    const existing = getAiConfigSecret();
+    const user = await getOrCreateUser(decoded.uid, decoded.email ?? '');
+    const existing = await getAiConfigSecretForUser(user.id);
     const suppliedKey = parsed.data.apiKey?.trim();
     const apiKey = suppliedKey || existing.apiKey;
 
@@ -37,7 +47,7 @@ export async function POST(request: Request) {
         ttsModels.some((m) => m.id === existing.ttsModel) || ttsModels.length === 0
           ? existing.ttsModel
           : ttsModels[0].id;
-      savedConfig = updateAiConfig({
+      savedConfig = await updateAiConfigForUser(user.id, {
         chatModel: nextChatModel,
         ttsModel: nextTtsModel,
         availableChatModels: chatModels,
@@ -54,7 +64,10 @@ export async function POST(request: Request) {
     });
   } catch (err) {
     if (err instanceof GeminiApiError) {
-      return NextResponse.json({ error: err.message }, { status: err.status >= 400 && err.status < 600 ? err.status : 502 });
+      return NextResponse.json(
+        { error: err.message },
+        { status: err.status >= 400 && err.status < 600 ? err.status : 502 }
+      );
     }
     console.error('POST /api/ai/models failed:', err);
     return NextResponse.json({ error: 'Could not discover Gemini models.' }, { status: 502 });

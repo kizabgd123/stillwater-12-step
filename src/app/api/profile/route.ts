@@ -1,10 +1,15 @@
 import { NextResponse } from 'next/server';
-import { updateProfile } from '@/lib/db';
-import { profilePatchSchema } from '@/lib/validation';
+import { verifyBearerRequest } from '@/lib/auth-server.ts';
+import { getOrCreateUser, updateProfileForUser } from '@/db/repository.ts';
+import { profilePatchSchema } from '@/lib/validation.ts';
 
 export const runtime = 'nodejs';
 
 export async function PATCH(request: Request) {
+  const decoded = await verifyBearerRequest(request);
+  if (!decoded) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
   try {
     const body = await request.json();
     const parsed = profilePatchSchema.safeParse(body);
@@ -14,7 +19,8 @@ export async function PATCH(request: Request) {
         { status: 400 }
       );
     }
-    const profile = updateProfile(parsed.data);
+    const user = await getOrCreateUser(decoded.uid, decoded.email ?? '');
+    const profile = await updateProfileForUser(user.id, parsed.data);
     return NextResponse.json({ profile });
   } catch (err) {
     console.error('PATCH /api/profile failed:', err);

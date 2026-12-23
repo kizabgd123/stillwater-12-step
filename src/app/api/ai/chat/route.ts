@@ -1,20 +1,26 @@
 import { NextResponse } from 'next/server';
+import { verifyBearerRequest } from '@/lib/auth-server.ts';
 import {
-  appendAiMessage,
-  getAiConfigSecret,
-  getAppState,
-  listAiMessages,
-} from '@/lib/db';
+  appendAiMessageForUser,
+  getAiConfigSecretForUser,
+  getAppStateForUser,
+  getOrCreateUser,
+  listAiMessagesForUser,
+} from '@/db/repository.ts';
 import {
   buildRecoveryContextPrompt,
   GeminiApiError,
   generateGeminiReply,
-} from '@/lib/gemini';
-import { aiChatSchema } from '@/lib/validation';
+} from '@/lib/gemini.ts';
+import { aiChatSchema } from '@/lib/validation.ts';
 
 export const runtime = 'nodejs';
 
 export async function POST(request: Request) {
+  const decoded = await verifyBearerRequest(request);
+  if (!decoded) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
   try {
     const body = await request.json();
     const parsed = aiChatSchema.safeParse(body);
@@ -25,7 +31,8 @@ export async function POST(request: Request) {
       );
     }
 
-    const aiConfig = getAiConfigSecret();
+    const user = await getOrCreateUser(decoded.uid, decoded.email ?? '');
+    const aiConfig = await getAiConfigSecretForUser(user.id);
     if (!aiConfig.apiKey) {
       return NextResponse.json(
         { error: 'Add your Gemini API key first in Privacy & AI Settings (or Onboarding).' },
@@ -33,8 +40,8 @@ export async function POST(request: Request) {
       );
     }
 
-    const state = getAppState();
-    const history = listAiMessages(24);
+    const state = await getAppStateForUser(user.id, user.email);
+    const history = await listAiMessagesForUser(user.id, 24);
     const { systemPrompt, summaryLabel } = buildRecoveryContextPrompt({
       profile: state.profile,
       steps: state.steps,
@@ -52,12 +59,12 @@ export async function POST(request: Request) {
       userMessage: parsed.data.message,
     });
 
-    const userMessage = appendAiMessage({
+    const userMessage = await appendAiMessageForUser(user.id, {
       role: 'user',
       content: parsed.data.message,
       stepContext: parsed.data.stepContext ?? null,
     });
-    const assistantMessage = appendAiMessage({
+    const assistantMessage = await appendAiMessageForUser(user.id, {
       role: 'model',
       content: replyText,
       stepContext: parsed.data.stepContext ?? null,

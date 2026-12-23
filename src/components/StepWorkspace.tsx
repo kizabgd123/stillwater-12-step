@@ -8,6 +8,8 @@ import {
   Check,
   CheckCircle2,
   Eye,
+  HeartHandshake,
+  Loader2,
   MessageCircleHeart,
   RotateCcw,
   Sparkles,
@@ -71,7 +73,7 @@ function StepWorkspaceInner({
   vaultEnabled: boolean;
   vaultKey: CryptoKey | null;
 }) {
-  const { saveStepUpdate, patchProfile } = useRecovery();
+  const { saveStepUpdate, checkStepReadiness, patchProfile } = useRecovery();
   const [framing, setFraming] = useState<Framing>(defaultFraming);
   const status = getStepAccessStatus(step.stepNumber, allProgress);
   const isReadOnlyPreview = status === 'preview';
@@ -90,6 +92,8 @@ function StepWorkspaceInner({
   const [saveLabel, setSaveLabel] = useState<string>('');
   const [error, setError] = useState<string>('');
   const [toggling, setToggling] = useState(false);
+  const [checkingReadiness, setCheckingReadiness] = useState(false);
+  const [readinessError, setReadinessError] = useState('');
 
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestReflectionRef = useRef<StepReflectionData>(reflection);
@@ -197,6 +201,27 @@ function StepWorkspaceInner({
       setError(err instanceof Error ? err.message : 'Could not update step completion.');
     } finally {
       setToggling(false);
+    }
+  };
+
+  const hasReflectionText =
+    Object.values(reflection.answers).some((v) => v.trim().length > 0) ||
+    reflection.actionNote.trim().length > 0 ||
+    reflection.notes.trim().length > 0;
+
+  const handleCheckReadiness = async () => {
+    if (isReadOnlyPreview || isVaultLocked || !hasReflectionText) return;
+    setCheckingReadiness(true);
+    setReadinessError('');
+    try {
+      await flushSave();
+      await checkStepReadiness(step.stepNumber, reflection, actionCompleted);
+    } catch (err) {
+      setReadinessError(
+        err instanceof Error ? err.message : 'Unable to check reflection readiness right now.'
+      );
+    } finally {
+      setCheckingReadiness(false);
     }
   };
 
@@ -423,6 +448,91 @@ function StepWorkspaceInner({
           <p className="callout callout-danger" style={{ marginTop: 20 }}>
             {error}
           </p>
+        )}
+
+        {!isReadOnlyPreview && !isVaultLocked && (
+          <section className="readiness-panel stack-sm" aria-label="Reflection readiness check">
+            <div className="row-between">
+              <div className="stack-sm" style={{ gap: 2 }}>
+                <span className="eyebrow">Gentle Readiness Check</span>
+                <p className="field-hint">
+                  Optional check to see whether your reflection feels grounded before advancing.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={checkingReadiness || !hasReflectionText}
+                onClick={() => {
+                  void handleCheckReadiness();
+                }}
+              >
+                {checkingReadiness ? (
+                  <>
+                    <Loader2 size={14} className="spin" aria-hidden="true" />
+                    <span>Checking…</span>
+                  </>
+                ) : (
+                  <>
+                    <Sparkles size={14} aria-hidden="true" />
+                    <span>Check readiness</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            {progress.readinessLabel && (
+              <div className="row-gap" style={{ marginTop: 4 }}>
+                <span
+                  className={`pill ${
+                    progress.readinessScore !== null && progress.readinessScore >= 0.75
+                      ? 'pill-sage'
+                      : progress.readinessScore !== null && progress.readinessScore >= 0.45
+                        ? 'pill-amber'
+                        : ''
+                  }`}
+                >
+                  {progress.readinessLabel}
+                </span>
+                {progress.actionGrounded === true && (
+                  <span className="pill pill-sage">
+                    <Check size={12} aria-hidden="true" />
+                    Action grounded
+                  </span>
+                )}
+                {progress.readinessCheckedAt && (
+                  <span className="field-hint" style={{ fontSize: '0.8rem' }}>
+                    Checked{' '}
+                    {new Date(progress.readinessCheckedAt).toLocaleDateString(undefined, {
+                      month: 'short',
+                      day: 'numeric',
+                    })}
+                  </span>
+                )}
+              </div>
+            )}
+
+            {progress.safetyElevated && (
+              <div className="callout callout-amber stack-sm" role="alert" style={{ marginTop: 6 }}>
+                <div className="row-inline-icon">
+                  <HeartHandshake size={18} color="var(--amber)" aria-hidden="true" />
+                  <strong>You don’t have to carry this alone</strong>
+                </div>
+                <p style={{ fontSize: '0.92rem', color: 'var(--ink)' }}>
+                  Parts of this reflection sound especially heavy right now. Please consider
+                  reaching out to a trusted friend, sponsor, counselor, or someone close to you.
+                  For free, confidential 24/7 support, call or text <strong>988</strong> (US Suicide
+                  &amp; Crisis Lifeline) or call SAMHSA at <strong>1-800-662-4357</strong>.
+                </p>
+              </div>
+            )}
+
+            {readinessError && (
+              <p className="callout callout-danger" style={{ fontSize: '0.88rem' }}>
+                {readinessError}
+              </p>
+            )}
+          </section>
         )}
 
         <section

@@ -15,10 +15,21 @@ import type {
   StepProgress,
 } from './types';
 
+const DEFAULT_GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com';
+
 function getGeminiBaseUrl(): string {
   const base = process.env.GEMINI_API_BASE_URL?.trim();
-  if (base) return base.replace(/\/+$/, '');
-  return 'https://generativelanguage.googleapis.com';
+  if (base) {
+    try {
+      const parsed = new URL(base);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        return base.replace(/\/+$/, '');
+      }
+    } catch {
+      // Ignore malformed env values (e.g. non-URL overrides) and fall back to default endpoint
+    }
+  }
+  return DEFAULT_GEMINI_BASE_URL;
 }
 
 export class GeminiApiError extends Error {

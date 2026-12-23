@@ -1,12 +1,18 @@
 'use client';
 
+import { useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight, CalendarHeart, Check, Eye, MessageCircleHeart, Sparkles } from 'lucide-react';
+import { ArrowRight, CalendarHeart, Check, Eye, MessageCircleHeart, Sparkles, Sunrise, Wind } from 'lucide-react';
 import { useRecovery } from './RecoveryProvider';
+import { BreathingModal } from './BreathingWidget';
+import { DailyRitualsCard } from './DailyRitualsCard';
+import { MilestoneCelebrationBanner } from './MilestoneCelebrationBanner';
+import { getQuoteOfTheDay } from '@/lib/daily-quotes';
 import {
   ARC_META,
   countCompletedSteps,
   getFirstIncompleteStep,
+  getLocalTodayIso,
   getStepAccessStatus,
   TOTAL_STEPS,
 } from '@/lib/progression';
@@ -16,11 +22,15 @@ const ARCS: StepArc[] = ['foundation', 'renewal', 'practice'];
 
 export function RoadmapDashboard() {
   const { state } = useRecovery();
+  const [breathingOpen, setBreathingOpen] = useState(false);
   const { profile, steps, progress } = state;
   const completedCount = countCompletedSteps(progress);
   const currentStepNum = getFirstIncompleteStep(progress);
   const currentStep = currentStepNum ? steps.find((s) => s.stepNumber === currentStepNum) : null;
   const framing = profile.framing;
+  const todayIso = getLocalTodayIso();
+  const dailyQuote = getQuoteOfTheDay(todayIso, 'all');
+  const reflectedToday = state.reflections.some((r) => r.reflectionDate === todayIso);
 
   const radius = 34;
   const circumference = 2 * Math.PI * radius;
@@ -39,7 +49,7 @@ export function RoadmapDashboard() {
             <h1 className="hero-heading">{greeting}</h1>
             <p style={{ color: 'var(--ink-secondary)', maxWidth: '46ch' }}>
               Move through the steps sequentially at your own pace. Upcoming steps remain open for
-              quiet preview, and every reflection stays privately on this device.
+              quiet preview, and every reflection stays private to your account.
             </p>
           </div>
 
@@ -96,6 +106,15 @@ export function RoadmapDashboard() {
                     <MessageCircleHeart size={15} aria-hidden="true" />
                     <span>{state.aiConfig.hasApiKey ? 'AI Companion' : 'Set up AI Companion'}</span>
                   </Link>
+                  <button
+                    type="button"
+                    className="link-btn row-gap"
+                    onClick={() => setBreathingOpen(true)}
+                    style={{ gap: 6, color: 'var(--accent)', fontSize: '0.9rem', fontWeight: 700 }}
+                  >
+                    <Wind size={15} aria-hidden="true" />
+                    <span>Pause &amp; breathe</span>
+                  </button>
                 </div>
               </div>
             </div>
@@ -160,6 +179,44 @@ export function RoadmapDashboard() {
           )}
         </div>
       </section>
+
+      <MilestoneCelebrationBanner />
+
+      <section
+        className={`morning-banner ${dailyQuote.category}`}
+        aria-label="Morning reflection quote"
+      >
+        <div className="morning-banner-copy">
+          <div className="row-gap" style={{ gap: 8 }}>
+            <span className="eyebrow row-gap" style={{ gap: 5 }}>
+              <Sunrise size={14} aria-hidden="true" />
+              <span>Morning Reflection</span>
+            </span>
+            <span
+              className={`pill ${dailyQuote.category === 'stoic' ? 'pill-amber' : 'pill-sage'}`}
+            >
+              {dailyQuote.category === 'stoic' ? 'Stoic' : 'Recovery'} · {dailyQuote.theme}
+            </span>
+            {reflectedToday && (
+              <span className="pill pill-sage">
+                <Check size={12} aria-hidden="true" />
+                Reflected today
+              </span>
+            )}
+          </div>
+          <p className="morning-banner-quote">“{dailyQuote.text}”</p>
+          <span className="field-hint">
+            — {dailyQuote.author}, {dailyQuote.source}
+          </span>
+        </div>
+
+        <Link href="/reflections" className="btn btn-secondary btn-sm">
+          <span>{reflectedToday ? 'Open journal' : 'Reflect this morning'}</span>
+          <ArrowRight size={15} aria-hidden="true" />
+        </Link>
+      </section>
+
+      <DailyRitualsCard />
 
       {ARCS.map((arcKey) => {
         const meta = ARC_META[arcKey];
@@ -235,6 +292,10 @@ export function RoadmapDashboard() {
           </section>
         );
       })}
+
+      {breathingOpen && (
+        <BreathingModal onClose={() => setBreathingOpen(false)} />
+      )}
     </div>
   );
 }

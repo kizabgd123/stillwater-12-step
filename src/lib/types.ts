@@ -68,6 +68,13 @@ export interface StepProgress {
   completedAt: string | null;
   actionCompleted: boolean;
   reflectionEnvelope: StoredEnvelope<StepReflectionData> | null;
+  readinessScore: number | null;
+  readinessLabel: string | null;
+  readinessConfidence: number | null;
+  actionGrounded: boolean | null;
+  safetyElevated: boolean;
+  safetyScore: number | null;
+  readinessCheckedAt: string | null;
   updatedAt: string;
 }
 
@@ -83,6 +90,74 @@ export interface DailyCheckin {
   id: string;
   checkinDate: string;
   envelope: StoredEnvelope<CheckinData>;
+  createdAt: string;
+}
+
+export type QuoteCategory = 'stoic' | 'recovery';
+
+export interface DailyReflectionData {
+  quoteText: string;
+  quoteAuthor: string;
+  quoteCategory: QuoteCategory;
+  prompt: string;
+  response: string;
+  morningIntention: string;
+}
+
+export interface DailyReflection {
+  id: string;
+  reflectionDate: string;
+  quoteId: string;
+  envelope: StoredEnvelope<DailyReflectionData>;
+  createdAt: string;
+}
+
+export interface DailyRitualLog {
+  id: string;
+  ritualDate: string;
+  ritualKey: string;
+  completed: boolean;
+  completedAt: string;
+}
+
+export type SupportCallMethod = 'google_meet' | 'google_voice' | 'phone';
+export type SosVerificationStatus = 'pending' | 'verified' | 'declined';
+
+export interface SupportContact {
+  id: string;
+  name: string;
+  relationship: string;
+  phone: string;
+  email: string;
+  callMethod: SupportCallMethod;
+  meetUrl: string;
+  note: string;
+  isPrimary: boolean;
+  verificationStatus: SosVerificationStatus;
+  verificationToken: string;
+  verifiedAt: string | null;
+  verifiedBy: string | null;
+  createdAt: string;
+}
+
+export interface CopingStrategy {
+  id: string;
+  title: string;
+  detail: string;
+  createdAt: string;
+}
+
+export type SafetyZoneType = 'blue' | 'yellow' | 'red';
+
+export interface SafetyZone {
+  id: string;
+  name: string;
+  zoneType: SafetyZoneType;
+  lat: number;
+  lng: number;
+  radiusMeters: number;
+  triggerNote: string;
+  avoidancePlan: string;
   createdAt: string;
 }
 
@@ -138,6 +213,11 @@ export interface AppState {
   steps: RecoveryStep[];
   progress: StepProgress[];
   checkins: DailyCheckin[];
+  reflections: DailyReflection[];
+  rituals: DailyRitualLog[];
+  supportContacts: SupportContact[];
+  copingStrategies: CopingStrategy[];
+  userEmail?: string;
 }
 
 export interface BackupPayload {
@@ -147,6 +227,10 @@ export interface BackupPayload {
   vault: VaultConfig;
   progress: StepProgress[];
   checkins: DailyCheckin[];
+  reflections?: DailyReflection[];
+  rituals?: DailyRitualLog[];
+  supportContacts?: SupportContact[];
+  copingStrategies?: CopingStrategy[];
 }
 
 export type StepAccessStatus = 'completed' | 'current' | 'preview';

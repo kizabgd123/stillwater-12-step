@@ -2,18 +2,21 @@ import type { NextConfig } from 'next';
 
 const cspHeader = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
-  "style-src 'self' 'unsafe-inline'",
-  "font-src 'self' data:",
-  "img-src 'self' data: blob:",
+  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://apis.google.com https://www.gstatic.com https://maps.googleapis.com https://maps.gstatic.com blob:",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' data: https://fonts.gstatic.com",
+  "img-src 'self' data: blob: https://*.googleusercontent.com https://maps.gstatic.com https://*.gstatic.com https://maps.googleapis.com https://*.googleapis.com https://*.ggpht.com",
   "media-src 'self' blob: data:",
-  "connect-src 'self'",
-  "frame-ancestors 'none'",
+  "connect-src 'self' data: blob: https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://firebaseinstallations.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://apis.google.com https://maps.googleapis.com https://places.googleapis.com https://*.googleapis.com https://*.gstatic.com",
+  "worker-src 'self' blob:",
+  "frame-src 'self' https://*.firebaseapp.com https://accounts.google.com",
   "base-uri 'self'",
   "form-action 'self'",
 ].join('; ');
 
 const nextConfig: NextConfig = {
+  output: 'standalone',
+  allowedDevOrigins: ['**.run.app', '**.googleusercontent.com', '**.google.com'],
   serverExternalPackages: ['node:sqlite'],
   async headers() {
     return [
@@ -21,10 +24,9 @@ const nextConfig: NextConfig = {
         source: '/:path*',
         headers: [
           { key: 'Content-Security-Policy', value: cspHeader },
-          { key: 'Referrer-Policy', value: 'no-referrer' },
+          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
           { key: 'X-Content-Type-Options', value: 'nosniff' },
-          { key: 'X-Frame-Options', value: 'DENY' },
-          { key: 'Permissions-Policy', value: 'camera=(), microphone=(self), geolocation=()' },
+          { key: 'Permissions-Policy', value: 'camera=(), microphone=(self), geolocation=(self)' },
         ],
       },
     ];

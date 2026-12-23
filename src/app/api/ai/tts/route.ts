@@ -1,11 +1,16 @@
 import { NextResponse } from 'next/server';
-import { getAiConfigSecret } from '@/lib/db';
-import { GeminiApiError, synthesizeGeminiSpeech } from '@/lib/gemini';
-import { aiTtsSchema } from '@/lib/validation';
+import { verifyBearerRequest } from '@/lib/auth-server.ts';
+import { getAiConfigSecretForUser, getOrCreateUser } from '@/db/repository.ts';
+import { GeminiApiError, synthesizeGeminiSpeech } from '@/lib/gemini.ts';
+import { aiTtsSchema } from '@/lib/validation.ts';
 
 export const runtime = 'nodejs';
 
 export async function POST(request: Request) {
+  const decoded = await verifyBearerRequest(request);
+  if (!decoded) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
   try {
     const body = await request.json();
     const parsed = aiTtsSchema.safeParse(body);
@@ -16,7 +21,8 @@ export async function POST(request: Request) {
       );
     }
 
-    const aiConfig = getAiConfigSecret();
+    const user = await getOrCreateUser(decoded.uid, decoded.email ?? '');
+    const aiConfig = await getAiConfigSecretForUser(user.id);
     if (!aiConfig.apiKey) {
       return NextResponse.json(
         { error: 'Add your Gemini API key first to enable text-to-audio.' },

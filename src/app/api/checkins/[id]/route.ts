@@ -1,18 +1,24 @@
 import { NextResponse } from 'next/server';
-import { deleteCheckin } from '@/lib/db';
+import { verifyBearerRequest } from '@/lib/auth-server.ts';
+import { deleteCheckinForUser, getOrCreateUser } from '@/db/repository.ts';
 
 export const runtime = 'nodejs';
 
 export async function DELETE(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
+  const decoded = await verifyBearerRequest(request);
+  if (!decoded) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
   try {
     const { id } = await context.params;
     if (!id || id.length > 128) {
       return NextResponse.json({ error: 'Invalid check-in ID.' }, { status: 400 });
     }
-    const deleted = deleteCheckin(id);
+    const user = await getOrCreateUser(decoded.uid, decoded.email ?? '');
+    const deleted = await deleteCheckinForUser(user.id, id);
     if (!deleted) {
       return NextResponse.json({ error: 'Check-in not found.' }, { status: 404 });
     }

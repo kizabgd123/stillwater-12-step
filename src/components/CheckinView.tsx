@@ -1,10 +1,11 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Check, Trash2 } from 'lucide-react';
+import { Check, Trash2, Wind } from 'lucide-react';
 import { openEnvelope } from '@/lib/crypto';
 import { getLocalTodayIso, MOOD_LABELS } from '@/lib/progression';
 import type { CheckinData } from '@/lib/types';
+import { BreathingModal } from './BreathingWidget';
 import { useRecovery } from './RecoveryProvider';
 import { UnlockCard } from './UnlockCard';
 
@@ -27,6 +28,7 @@ export function CheckinView() {
   const [savedNotice, setSavedNotice] = useState(false);
   const [error, setError] = useState('');
   const [decryptedMap, setDecryptedMap] = useState<Record<string, CheckinData>>({});
+  const [breathingOpen, setBreathingOpen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -151,6 +153,21 @@ export function CheckinView() {
               </button>
             ))}
           </div>
+          {urgeLevel >= 3 && (
+            <div className="callout callout-sage row-between" style={{ marginTop: 6 }}>
+              <span style={{ fontSize: '0.9rem' }}>
+                Strong urges peak and pass. Take a slow minute to settle your breath first.
+              </span>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setBreathingOpen(true)}
+              >
+                <Wind size={14} aria-hidden="true" />
+                <span>Try 4-7-8 breathing</span>
+              </button>
+            </div>
+          )}
         </div>
 
         <label className="field">
@@ -265,6 +282,10 @@ export function CheckinView() {
           </div>
         )}
       </section>
+
+      {breathingOpen && (
+        <BreathingModal onClose={() => setBreathingOpen(false)} />
+      )}
     </div>
   );
 }
